@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <title>蚊香图生成器 👾</title>
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <style>
+            body {
+                font-family: Arial, "Noto Sans SC", sans-serif;
+                padding: 20px;
+                background: #f7fafc;
+                color: #222;
+            }
+            .controls {
+                display: flex;
+                gap: 10px;
+                align-items: center;
+                margin-bottom: 12px;
+                flex-wrap: wrap;
+            }
+            label {
+                font-size: 14px;
+            }
+            input[type="file"] {
+                display: inline-block;
+            }
+            button {
+                padding: 8px 12px;
+                border-radius: 6px;
+                border: 1px solid #ccc;
+                background: white;
+                cursor: pointer;
+            }
+            canvas {
+                background: white;
+                border: 1px solid #ddd;
+                display: block;
+                margin-top: 12px;
+                max-width: 100%;
+            }
+            .status {
+                margin-top: 8px;
+                font-size: 13px;
+                color: #555;
+            }
+        </style>
+    </head>
+    <body>
+        <h2>蚊香图生成器 👾</h2>
+        <div class="controls">
+            <label>
+                上传图片压缩包（.zip）或多个图片：
+                <input
+                    id="fileInput"
+                    type="file"
+                    accept=".zip,image/*"
+                    multiple
+                />
+            </label>
+
+            <label
+                >起始半径:
+                <input id="r0" type="number" value="10" style="width: 80px" />
+            </label>
+
+            <label
+                >环间距:
+                <input
+                    id="ringGap"
+                    type="number"
+                    value="60"
+                    style="width: 80px"
+                />
+            </label>
+
+            <label
+                >缩略图尺寸:
+                <input
+                    id="thumbSize"
+                    type="number"
+                    value="64"
+                    style="width: 80px"
+                />
+            </label>
+
+            <label
+                >画布大小:
+                <input
+                    id="canvasSize"
+                    type="number"
+                    value="2000"
+                    style="width: 100px"
+                />
+            </label>
+
+            <button id="generateBtn">生成蚊香图</button>
+            <button id="downloadBtn" disabled>导出 PNG</button>
+            <button id="clearBtn">清除</button>
+        </div>
+
+        <div class="status" id="status">等待上传...</div>
+        <canvas id="canvas"></canvas>
+
+        <script>
+            const fileInput = document.getElementById("fileInput");
+            const statusEl = document.getElementById("status");
+            const generateBtn = document.getElementById("generateBtn");
+            const downloadBtn = document.getElementById("downloadBtn");
+            const clearBtn = document.getElementById("clearBtn");
+            const canvas = document.getElementById("canvas");
+            const ctx = canvas.getContext("2d");
+
+            let mosquitoImageUrl = null;
+
+            generateBtn.addEventListener("click", async () => {
+                const files = fileInput.files;
+                if (!files || files.length === 0) {
+                    statusEl.textContent = "没有文件，请先选择 zip 或图片。";
+                    return;
+                }
+
+                const r0 = Number(document.getElementById("r0").value) || 80;
+                const ringGap =
+                    Number(document.getElementById("ringGap").value) || 90;
+                const thumbSize =
+                    Number(document.getElementById("thumbSize").value) || 64;
+                const canvasSize =
+                    Number(document.getElementById("canvasSize").value) || 2000;
+
+                const formData = new FormData();
+                for (let f of files) formData.append("files", f);
+                formData.append("r0", r0);
+                formData.append("ringGap", ringGap);
+                formData.append("thumbSize", thumbSize);
+                formData.append("canvasSize", canvasSize);
+
+                statusEl.textContent = "上传文件并生成蚊香图中...";
+
+                try {
+                    const res = await fetch("/generate", {
+                        method: "POST",
+                        body: formData,
+                    });
+                    if (!res.ok) throw new Error("生成失败");
+                    const blob = await res.blob();
+                    mosquitoImageUrl = URL.createObjectURL(blob);
+
+                    const img = new Image();
+                    img.onload = () => {
+                        canvas.width = canvasSize;
+                        canvas.height = canvasSize;
+                        ctx.clearRect(0, 0, canvas.width, canvas.height);
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        statusEl.textContent = "蚊香图生成完成";
+                        downloadBtn.disabled = false;
+                    };
+                    img.src = mosquitoImageUrl;
+                } catch (err) {
+                    console.error(err);
+                    statusEl.textContent = "生成出错：" + err.message;
+                }
+            });
+
+            downloadBtn.addEventListener("click", () => {
+                if (!mosquitoImageUrl) return;
+                const a = document.createElement("a");
+                a.href = mosquitoImageUrl;
+                a.download = "mosquito_ring.png";
+                a.click();
+            });
+
+            clearBtn.addEventListener("click", () => {
+                canvas.width = canvas.height = 0;
+                mosquitoImageUrl = null;
+                fileInput.value = "";
+                downloadBtn.disabled = true;
+                statusEl.textContent = "清除完成";
+            });
+            // 每 300ms 查询进度
+            const progressTimer = setInterval(async () => {
+                try {
+                    const res = await fetch("/progress");
+                    const data = await res.json();
+                    statusEl.textContent = data.message;
+                    if (data.loaded >= data.total) clearInterval(progressTimer);
+                } catch (err) {
+                    console.error(err);
+                }
+            }, 300);
+        </script>
+    </body>
+</html>
